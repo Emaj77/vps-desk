@@ -49,6 +49,32 @@ jobs:
       - run: npm ci
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npx tauri build --target ${{ matrix.target }}
+      - name: Verify macOS bundle code signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          APPS=(src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app)
+          [ "${#APPS[@]}" -eq 1 ] || { echo "Expected 1 .app bundle, found ${#APPS[@]}" >&2; exit 1; }
+          APP="${APPS[0]}"
+          test -f "$APP/Contents/_CodeSignature/CodeResources"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          SIGN_INFO=$(codesign -dv --verbose=4 "$APP" 2>&1)
+          printf '%s\n' "$SIGN_INFO"
+          printf '%s\n' "$SIGN_INFO" | grep -Fq "Info.plist entries="
+          ! printf '%s\n' "$SIGN_INFO" | grep -Fq "Info.plist=not bound"
+          ! printf '%s\n' "$SIGN_INFO" | grep -Fq "linker-signed"
+
+          DMGS=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          [ "${#DMGS[@]}" -eq 1 ] || { echo "Expected 1 .dmg bundle, found ${#DMGS[@]}" >&2; exit 1; }
+          MOUNT_DIR=$(mktemp -d)
+          trap 'hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true; rmdir "$MOUNT_DIR" 2>/dev/null || true' EXIT
+          hdiutil attach "${DMGS[0]}" -nobrowse -readonly -mountpoint "$MOUNT_DIR" >/dev/null
+          DMG_APPS=("$MOUNT_DIR"/*.app)
+          [ "${#DMG_APPS[@]}" -eq 1 ] || { echo "Expected 1 .app inside DMG, found ${#DMG_APPS[@]}" >&2; exit 1; }
+          test -f "${DMG_APPS[0]}/Contents/_CodeSignature/CodeResources"
+          codesign --verify --deep --strict --verbose=2 "${DMG_APPS[0]}"
       - uses: actions/upload-artifact@v4
         with:
           name: vps-desk-${{ matrix.target }}
