@@ -32,9 +32,10 @@ fn connection_options(
         return Err("xrdp 证书指纹格式错误，已停止自动登录。".into());
     }
 
+    // The SDL progress dialog can cancel a slow macOS connection before xrdp login.
     let mut options = format!(
         "/v:127.0.0.1:{port}\n/u:{username}\n/sec:tls\n/cert:deny,fingerprint:sha256:{fingerprint}\n\
-         /size:{}x{}\n+clipboard\n/log-level:OFF\n",
+         /size:{}x{}\n+clipboard\n-sdl-connection-dialog\n/log-level:OFF\n",
         prefs.width, prefs.height
     );
     if prefs.fullscreen {
@@ -136,6 +137,7 @@ mod tests {
             assert!(lines.contains(&"/size:1280x800"));
             assert!(lines.contains(&"/f"));
             assert!(lines.contains(&"+clipboard"));
+            assert!(lines.contains(&"-sdl-connection-dialog"));
             assert!(!opts.contains(&account().password));
             assert_eq!(
                 lines.contains(&"+dynamic-resolution"),
